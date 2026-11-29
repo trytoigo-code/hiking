@@ -8,7 +8,8 @@
   - 履歴タブに開始日・終了日による期間指定を追加。
   - 開始日・終了日は両方指定する方法に加え、片方だけを指定する方法にも対応。
   - 指定した日付を含む範囲で絞り込み、開始日が終了日より後の場合は適用しない。
-  - 期間指定は、対局者・棋譜あり・僅差の既存フィルターと併用可能。
+  - 「この期間で表示」で適用した期間条件を、対局者・棋譜あり・僅差の既存フィルターとANDで併用。既存ボタン操作では未適用の日付入力を適用せず、適用済み期間を維持。
+  - 日付入力後に既存フィルターボタンを押した場合も、入力中の日付を自動適用してから絞り込む。
   - 期間で絞り込んだ同じ対局一覧に対して、既存の成績表示・コメント記入／修正・リアクションを維持。
   - コメントの保存形式、保存先、入力画面、リアクション仕様には変更を加えていない。
   - 期間指定を解除すると、日付条件のみを解除し、他のフィルターは維持する。
@@ -2624,7 +2625,8 @@ function getMatchPlayers(m) {
 }
 
 // 履歴タブの絞り込みUI。
-// 期間指定は既存の対局者・棋譜あり・僅差フィルターと独立しており、条件を組み合わせて使う。
+// 期間条件は「この期間で表示」を押したときだけ適用し、既存フィルターとANDで組み合わせる。
+// 既存フィルターの変更は適用済み期間を維持し、未適用の日付入力（下書き）には触れない。
 // 「期間解除」は日付条件だけを消し、他のフィルター選択は変更しない。
 function renderHistoryFilter() {
   const fc = document.getElementById("history-filter");
@@ -2676,19 +2678,26 @@ function renderHistoryFilter() {
     historyEndDateDraft = event.target.value;
   });
 
-  // 入力された日付を適用する。開始日・終了日の前後関係を検証してから適用済み条件へ反映する。
-  // 下書きと適用済み条件を同期してから再描画し、一覧・集計・表示件数を再計算する。
-  fc.querySelector("[data-action='apply-period']").addEventListener("click", () => {
+  // 「この期間で表示」を押したときだけ、日付入力欄の下書きを検索条件へ反映する。
+  // 既存の絞り込みボタンは、すでに適用済みの期間条件を維持したまま、
+  // 対局者・棋譜あり・僅差の条件だけを変更する。未適用の日付入力は検索に使わない。
+  function applyHistoryPeriodDraft() {
     const start = fc.querySelector("#history-date-start").value;
     const end = fc.querySelector("#history-date-end").value;
     if (start && end && start > end) {
       alert("開始日は終了日以前の日付を指定してください。");
-      return;
+      return false;
     }
     historyStartDateDraft = start;
     historyEndDateDraft = end;
     historyStartDate = start;
     historyEndDate = end;
+    return true;
+  }
+
+  // 「この期間で表示」を押した場合も、共通処理で期間を適用して再描画する。
+  fc.querySelector("[data-action='apply-period']").addEventListener("click", () => {
+    if (!applyHistoryPeriodDraft()) return;
     renderHistory();
   });
 
@@ -3113,31 +3122,53 @@ function renderHistory() {
   currentIrregularMatches = computeIrregularMatches();
   const el = document.getElementById("history-list");
 
-  // 全フィルターをこの一か所で適用する。
-  // allFilteredを一覧だけでなく成績・決着内訳にも使うため、期間指定と他の条件の表示対象がずれない。
+  // 各条件を独立して判定し、すべてをAND（かつ）で結合する。
+  // 例：期間指定＋棋譜あり＋対局者を選択した場合は、3条件すべてを満たす対局だけを残す。
+  // 「すべて」は対局者の選択だけを解除し、期間・棋譜あり・僅差の条件は解除しない。
+  function matchesHistoryFilters(m) {
+    const conditions = [];
+
+    // 棋譜あり条件
+    conditions.push(
+      !kifuOnlyFilter || !!(m.kifuUrl || m.kifuUrl2 || m.kifuUrl3)
+    );
+
+    // 僅差条件
+    conditions.push(
+      !closeOnlyFilter || isCloseGame(m)
+    );
+
+    // 期間条件（開始日・終了日の指定日を含む。片側だけの指定も可能）
+    if (historyStartDate || historyEndDate) {
+      const matchDate = dateSortValue(m.date);
+      const startKey = historyStartDate ? Number(historyStartDate.replace(/-/g, "")) : null;
+      const endKey = historyEndDate ? Number(historyEndDate.replace(/-/g, "")) : null;
+      conditions.push(
+        matchDate > 0 &&
+        (startKey === null || matchDate >= startKey) &&
+        (endKey === null || matchDate <= endKey)
+      );
+    }
+
+    // 対局者条件。0人なら全対局者、1人ならその人の対局、2人なら直接対局。
+    if (selectedPlayers.length === 1) {
+      const { left, right } = getMatchPlayers(m);
+      conditions.push(left === selectedPlayers[0] || right === selectedPlayers[0]);
+    } else if (selectedPlayers.length === 2) {
+      const { left, right } = getMatchPlayers(m);
+      conditions.push(
+        (left === selectedPlayers[0] && right === selectedPlayers[1]) ||
+        (left === selectedPlayers[1] && right === selectedPlayers[0])
+      );
+    }
+
+    return conditions.every(Boolean);
+  }
+
+  // 一覧・成績・決着内訳のすべてで、同じAND条件を適用する。
   const allFiltered = state.history
     .map((m, idx) => ({ m, idx }))
-    .filter(({ m }) => {
-      if (kifuOnlyFilter && !m.kifuUrl && !m.kifuUrl2 && !m.kifuUrl3) return false;
-      if (closeOnlyFilter && !isCloseGame(m)) return false;
-      // 【今回追加】期間指定中は、日付が読み取れない古いデータ・不正データを対象外にする。
-      // 開始日・終了日はどちらか一方だけでも指定でき、指定日を含む。
-      // 既存のdateSortValue()を利用し、保存済みの対局日データ形式やFirebaseのデータ構造は変更しない。
-      if (historyStartDate || historyEndDate) {
-        const matchDate = dateSortValue(m.date);
-        if (!matchDate) return false;
-        const startKey = historyStartDate ? Number(historyStartDate.replace(/-/g, "")) : null;
-        const endKey = historyEndDate ? Number(historyEndDate.replace(/-/g, "")) : null;
-        if (startKey !== null && matchDate < startKey) return false;
-        if (endKey !== null && matchDate > endKey) return false;
-      }
-      if (selectedPlayers.length === 0) return true;
-      const { left, right } = getMatchPlayers(m);
-      if (selectedPlayers.length === 1)
-        return left === selectedPlayers[0] || right === selectedPlayers[0];
-      return (left === selectedPlayers[0] && right === selectedPlayers[1]) ||
-             (left === selectedPlayers[1] && right === selectedPlayers[0]);
-    })
+    .filter(({ m }) => matchesHistoryFilters(m))
     // 対局日の新しい順に表示（同じ日付なら登録順＝同日内の対局順を維持）
     .sort((a, b) => dateSortValue(b.m.date) - dateSortValue(a.m.date));
 
