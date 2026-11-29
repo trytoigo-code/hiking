@@ -12,7 +12,8 @@
   - 期間で絞り込んだ同じ対局一覧に対して、既存の成績表示・コメント記入／修正・リアクションを維持。
   - コメントの保存形式、保存先、入力画面、リアクション仕様には変更を加えていない。
   - 期間指定を解除すると、日付条件のみを解除し、他のフィルターは維持する。
-  - 【追加修正】「すべて」・対局者・棋譜あり・僅差などの既存フィルターを押して再描画しても、日付入力欄に入力途中の開始日・終了日を保持する。入力途中の日付（下書き）と、一覧に適用済みの日付条件を分けて管理する。
+  - 【追加修正】「すべて」・対局者・棋譜あり・僅差などの既存フィルターを押して再描画しても、日付入力欄に入力途中の開始日・終了日を保持する。
+  - 再描画直前にも日付入力欄の値を直接読み取り、スマートフォンでの input/change イベント発火タイミングの違いによる入力値の消失を防ぐ。
 
 【アプリの目的】
   少人数の囲碁リーグ戦を、グループLINEで共有しながら管理する。
@@ -2661,8 +2662,15 @@ function renderHistoryFilter() {
 
   // 日付入力欄の変更は「下書き」として即時に変数へ保持する。
   // これにより、適用ボタンを押す前に既存フィルターを操作して再描画しても入力値が残る。
+  // input と change の両方で下書きを更新する（スマートフォンの日付入力にも対応）。
+  fc.querySelector("#history-date-start").addEventListener("input", event => {
+    historyStartDateDraft = event.target.value;
+  });
   fc.querySelector("#history-date-start").addEventListener("change", event => {
     historyStartDateDraft = event.target.value;
+  });
+  fc.querySelector("#history-date-end").addEventListener("input", event => {
+    historyEndDateDraft = event.target.value;
   });
   fc.querySelector("#history-date-end").addEventListener("change", event => {
     historyEndDateDraft = event.target.value;
@@ -3093,6 +3101,14 @@ function sectionHead(title) {
 // ---------- 履歴：メイン描画 ----------
 // 選択中の対局者数（0人／1人／2人）によって表示内容が変わる
 function renderHistory() {
+  // 再描画直前に現在の入力欄の値を読み取る。
+  // 既存フィルターボタンを押した際、モバイルブラウザで input/change イベントの
+  // 発火タイミングに差があっても、入力中の日付を取りこぼさないための保険。
+  const currentStartInput = document.getElementById("history-date-start");
+  const currentEndInput = document.getElementById("history-date-end");
+  if (currentStartInput) historyStartDateDraft = currentStartInput.value;
+  if (currentEndInput) historyEndDateDraft = currentEndInput.value;
+
   renderHistoryFilter();
   currentIrregularMatches = computeIrregularMatches();
   const el = document.getElementById("history-list");
