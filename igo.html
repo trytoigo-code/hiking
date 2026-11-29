@@ -12,6 +12,7 @@
   - 期間で絞り込んだ同じ対局一覧に対して、既存の成績表示・コメント記入／修正・リアクションを維持。
   - コメントの保存形式、保存先、入力画面、リアクション仕様には変更を加えていない。
   - 期間指定を解除すると、日付条件のみを解除し、他のフィルターは維持する。
+  - 【追加修正】「すべて」・対局者・棋譜あり・僅差などの既存フィルターを押して再描画しても、日付入力欄に入力途中の開始日・終了日を保持する。入力途中の日付（下書き）と、一覧に適用済みの日付条件を分けて管理する。
 
 【アプリの目的】
   少人数の囲碁リーグ戦を、グループLINEで共有しながら管理する。
@@ -2089,6 +2090,10 @@ let closeOnlyFilter = false; // 履歴：僅差の対局だけに絞り込むフ
 // YYYY-MM-DD形式。空文字は未指定を表し、開始日・終了日の片方だけでも指定できる。
 let historyStartDate = "";
 let historyEndDate = "";
+// 日付入力欄の下書き。既存フィルターボタンで画面を再描画しても入力値が消えないよう、
+// 適用済みの期間条件（historyStartDate / historyEndDate）とは別に保持する。
+let historyStartDateDraft = "";
+let historyEndDateDraft = "";
 const CLOSE_GAME_MAX_MOKU = 6.5; // 僅差とみなす目数差の上限（コミ以内と同じ基準）
 // 僅差の対局か：目数差が基準以内、または目数差は不明だが「コミ以内」と記録されている対局。
 // 手合い・指導対局かどうかは問わない
@@ -2637,11 +2642,11 @@ function renderHistoryFilter() {
       <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
         <div style="flex:1;min-width:125px">
           <label for="history-date-start" style="display:block;font-size:0.75rem;color:#777;margin-bottom:3px">開始日</label>
-          <input type="date" id="history-date-start" value="${historyStartDate}" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;background:#fff;font-size:0.9rem">
+          <input type="date" id="history-date-start" value="${historyStartDateDraft}" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;background:#fff;font-size:0.9rem">
         </div>
         <div style="flex:1;min-width:125px">
           <label for="history-date-end" style="display:block;font-size:0.75rem;color:#777;margin-bottom:3px">終了日</label>
-          <input type="date" id="history-date-end" value="${historyEndDate}" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;background:#fff;font-size:0.9rem">
+          <input type="date" id="history-date-end" value="${historyEndDateDraft}" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccc;border-radius:6px;background:#fff;font-size:0.9rem">
         </div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
@@ -2654,8 +2659,17 @@ function renderHistoryFilter() {
     <div style="display:flex;flex-wrap:wrap;gap:6px">${playerBtns}</div>
   `;
 
-  // 入力された日付を適用する。開始日・終了日の前後関係を検証してから状態へ反映する。
-  // 日付状態を更新してrenderHistory()を呼ぶことで、一覧・集計・表示件数を同じ条件で再計算する。
+  // 日付入力欄の変更は「下書き」として即時に変数へ保持する。
+  // これにより、適用ボタンを押す前に既存フィルターを操作して再描画しても入力値が残る。
+  fc.querySelector("#history-date-start").addEventListener("change", event => {
+    historyStartDateDraft = event.target.value;
+  });
+  fc.querySelector("#history-date-end").addEventListener("change", event => {
+    historyEndDateDraft = event.target.value;
+  });
+
+  // 入力された日付を適用する。開始日・終了日の前後関係を検証してから適用済み条件へ反映する。
+  // 下書きと適用済み条件を同期してから再描画し、一覧・集計・表示件数を再計算する。
   fc.querySelector("[data-action='apply-period']").addEventListener("click", () => {
     const start = fc.querySelector("#history-date-start").value;
     const end = fc.querySelector("#history-date-end").value;
@@ -2663,15 +2677,20 @@ function renderHistoryFilter() {
       alert("開始日は終了日以前の日付を指定してください。");
       return;
     }
+    historyStartDateDraft = start;
+    historyEndDateDraft = end;
     historyStartDate = start;
     historyEndDate = end;
     renderHistory();
   });
 
-  // 日付条件のみ解除する。対局者・棋譜あり・僅差の選択状態はそのまま残す。
+  // 日付条件のみ解除する。適用済み条件と入力欄の下書きの両方を消し、
+  // 対局者・棋譜あり・僅差の選択状態はそのまま残す。
   fc.querySelector("[data-action='clear-period']").addEventListener("click", () => {
     historyStartDate = "";
     historyEndDate = "";
+    historyStartDateDraft = "";
+    historyEndDateDraft = "";
     renderHistory();
   });
 
