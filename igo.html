@@ -5,6 +5,7 @@
 ================================================================================
 
 【今回の改修記録：2026-11-29】
+ * ・期間解除時、再描画前に日付入力欄自体も空にする。再描画処理による旧入力値の再取り込みを防止。
   - 履歴タブに開始日・終了日による期間指定を追加。
   - 開始日・終了日は両方指定する方法に加え、片方だけを指定する方法にも対応。
   - 指定した日付を含む範囲で絞り込み、開始日が終了日より後の場合は適用しない。
@@ -2703,7 +2704,13 @@ function renderHistoryFilter() {
 
   // 日付条件のみ解除する。適用済み条件と入力欄の下書きの両方を消し、
   // 対局者・棋譜あり・僅差の選択状態はそのまま残す。
+  // 重要：renderHistory() は再描画前に既存の日付入力欄を読み取るため、
+  // 先に入力欄そのものも空にしないと、古い日付が下書きへ再取り込みされてしまう。
   fc.querySelector("[data-action='clear-period']").addEventListener("click", () => {
+    const startInput = fc.querySelector("#history-date-start");
+    const endInput = fc.querySelector("#history-date-end");
+    if (startInput) startInput.value = "";
+    if (endInput) endInput.value = "";
     historyStartDate = "";
     historyEndDate = "";
     historyStartDateDraft = "";
