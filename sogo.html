@@ -763,7 +763,7 @@ function renderSogoChart(members, weights, rows) {
   const colorOf = (id, idx) => SOGO_CHART_COLORS[idx % SOGO_CHART_COLORS.length];
   const idxOf = id => Math.max(0, members.findIndex(m => m.id === id));
 
-  const W = 320, H = 260, padL = 36, padR = 52, padT = 12, padB = 30;
+  const W = 320, H = 380, padL = 36, padR = 52, padT = 12, padB = 30;
   const x = i => padL + (W - padL - padR) * i / nPts;
 
   let lo, hi, step, y;
