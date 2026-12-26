@@ -58,7 +58,7 @@
       一覧表示。対局（レーティング）がまだ無い競技は「対局なし（1点）」と表示する。
       総合スコアが高い順に並べ、現在の比重設定も冒頭に表示する。
       一覧の上に総合スコアの推移グラフ（両アプリの対局を時系列に再現。直近20／30／50／
-      すべて切替。保存はせず表示のたびに計算。右端に名前、月の区切り。名前を最大2人まで
+      すべて切替。レーティング対象の対局のみを数え、保存はせず表示のたびに計算。右端に名前、月の区切り。名前を最大2人まで
       選んで比較、縦軸はスコア／順位を切替可能）
   - ⚙️設定タブ→管理者の仕事：
       比重設定（囲碁・麻雀の比重。初期値70%／30%、合計は常に100%になるよう自動調整）
@@ -465,7 +465,7 @@ function igoChronological(history) {
 }
 // 星取の対局履歴から、対局者ごとのレーティング（参考値）・対局数・暫定フラグを計算する
 // （igo.html の computeRatings と同じ開始値・換算値・更新式。推移 series は持たない）
-function computeIgoRatings(state) {
+function computeIgoRatings(state, historyIsChronological = false) {
   const names = state.players || [];
   const r = {}, n = {};
   const sr = state.startRatings || {};
@@ -479,7 +479,10 @@ function computeIgoRatings(state) {
   const expect = d => 1 / (1 + Math.pow(10, -d / 400));
   const kOf = p => n[p] < IGO_K_SWITCH_GAMES ? IGO_K_NEW : IGO_K_SETTLED;
 
-  igoChronological(state.history || []).forEach(m => {
+  const orderedHistory = historyIsChronological
+    ? [...(state.history || [])]
+    : igoChronological(state.history || []);
+  orderedHistory.forEach(m => {
     if (m.shidou || m.rakuban || m.type === "mushoubu") return; // 指導対局・楽番・無勝負は除外
     let w, l;
     if (m.type === "jigo") {
@@ -633,14 +636,39 @@ let sogoChartMode = "score"; // "score" | "rank"
 const SOGO_CHART_RANGE_PRESETS = [20, 30, 50, null];
 const SOGO_CHART_COLORS = ["#c0392b", "#2980b9", "#27ae60", "#d68910", "#8e44ad", "#16a085", "#c2185b", "#7f8c8d"];
 
+function isIgoRatingEvent(m, state) {
+  if (!m || m.shidou || m.rakuban || m.type === "mushoubu") return false;
+  const names = state.players || [];
+  let winner, loser;
+  if (m.type === "jigo") {
+    winner = igoJigoWinner(m);
+    if (!winner) return false;
+    loser = winner === m.p1 ? m.p2 : m.p1;
+  } else {
+    winner = m.winner;
+    loser = m.loser;
+  }
+  return names.includes(winner) && names.includes(loser);
+}
+
+function isMahjongRatingEvent(m, state) {
+  if (!m || !Array.isArray(m.points)) return false;
+  const players = m.players || state.players || [];
+  return players.length >= 2 && players.length === m.points.length;
+}
+
 function computeSogoScoreSeries(members, weights) {
   if (!members || members.length === 0) return null;
 
   const events = [];
+  // 囲碁は本体と同じ順序（保存履歴を古い順に並べた順）で推移計算する。
+  // computeIgoRatings に再ソートさせると、同日対局の順序が反転するため、
+  // 推移計算時は「すでに時系列順」と明示して渡す。
   igoChronological(igoState.history || []).forEach((m, i) => {
-    events.push({ kind: "igo", date: m.date || "", m, i });
+    if (isIgoRatingEvent(m, igoState)) events.push({ kind: "igo", date: m.date || "", m, i });
   });
   const mjEntries = (mjState.history || []).map((m, idx) => ({ m, idx }))
+    .filter(({ m }) => isMahjongRatingEvent(m, mjState))
     .sort((a, b) => mjDateSortValue(a.m.date) - mjDateSortValue(b.m.date) || a.idx - b.idx);
   mjEntries.forEach(({ m, idx }) => {
     events.push({ kind: "mj", date: m.date || "", m, i: idx });
@@ -660,7 +688,7 @@ function computeSogoScoreSeries(members, weights) {
   const gameDates = [];
 
   function snapshot() {
-    const igoRatings = computeIgoRatings({ ...igoState, history: igoHist });
+    const igoRatings = computeIgoRatings({ ...igoState, history: igoHist }, true);
     const mjRatings = computeMahjongRatings({ ...mjState, history: mjHist });
     const igoRatingMap = {}, mjRatingMap = {};
     members.forEach(m => {
@@ -879,7 +907,7 @@ function renderSogoChart(members, weights, rows) {
     <details class="help-details">
       <summary>グラフの見方</summary>
       <div class="note" style="margin:6px 0 0;line-height:1.7">
-        <div>・横軸は、囲碁・麻雀の対局を古い順に並べた出来事です（${rangeNote}）。</div>
+        <div>・横軸は、囲碁・麻雀のレーティング対象対局を古い順に並べた出来事です（${rangeNote}）。</div>
         <div>・各時点の値は、今の比重・メンバー対応づけ・レート計算で履歴から再現した参考値です（当時の画面に出ていた記録ではありません）。</div>
         <div>・${selNote}</div>
         <div>・${modeNote}</div>
